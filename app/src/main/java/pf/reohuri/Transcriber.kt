@@ -22,7 +22,7 @@ class Transcriber(private val context: Context, private val modeles: ModelManage
     private fun reconnaisseur(m: Modele): OfflineRecognizer {
         val fils = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         fun c(nom: String) = modeles.fichier(m, nom).absolutePath
-        val config = if (m == Modele.PARAKEET) {
+        val config = if (m.prefixe.isEmpty()) {      // Parakeet
             OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
                     encoder = c("encoder.int8.onnx"),
@@ -38,7 +38,7 @@ class Transcriber(private val context: Context, private val modeles: ModelManage
                 whisper = OfflineWhisperModelConfig(
                     encoder = c("${m.prefixe}-encoder.int8.onnx"),
                     decoder = c("${m.prefixe}-decoder.int8.onnx"),
-                    language = "en",
+                    language = m.langue,
                     task = "transcribe"
                 ),
                 tokens = c("${m.prefixe}-tokens.txt"),
@@ -94,6 +94,8 @@ class Transcriber(private val context: Context, private val modeles: ModelManage
                 val sp = vad.front()
                 vad.pop()
                 val flux = rec.createStream()
+                // Whisper : la limite d'origine (6) coupe la fin des phrases
+                if (m.prefixe.isNotEmpty()) flux.setOption("max_tokens_per_second", "20")
                 flux.acceptWaveform(sp.samples, 16000)
                 rec.decode(flux)
                 val texte = rec.getResult(flux).text.trim()

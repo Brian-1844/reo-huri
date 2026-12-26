@@ -24,8 +24,7 @@ import android.widget.Toast
 import kotlin.concurrent.thread
 
 /**
- * Reo Huri : une vidéo anglaise (fichier ou lien YouTube) devient un texte
- * anglais exact, à relire puis à enregistrer en Word, texte ou sous-titres.
+ * Reo Huri : une vidéo (fichier ou lien YouTube) devient un texte exact, à relire puis à enregistrer en Word, texte ou sous-titres.
  */
 class MainActivity : Activity() {
 
@@ -36,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var edtTexte: EditText
     private lateinit var txtFile: TextView
     private lateinit var txtModel: TextView
+    private lateinit var txtLangue: TextView
     private lateinit var txtStatus: TextView
     private lateinit var txtMaj: TextView
     private lateinit var btnStart: Button
@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private var fichier: Uri? = null
     private var titreDoc = "Transcription"
     private var sourceDoc = ""
+    private var langueDoc = "en"
     private var enCours = false
     private var transcripteur: Transcriber? = null
     private var majEnCours = false
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
         edtTexte = findViewById(R.id.edtTexte)
         txtFile = findViewById(R.id.txtFile)
         txtModel = findViewById(R.id.txtModel)
+        txtLangue = findViewById(R.id.txtLangue)
         txtStatus = findViewById(R.id.txtStatus)
         txtMaj = findViewById(R.id.txtMaj)
         btnStart = findViewById(R.id.btnStart)
@@ -74,13 +76,15 @@ class MainActivity : Activity() {
         dotUpdate = findViewById(R.id.dotUpdate)
 
         findViewById<TextView>(R.id.txtVersion).text =
-            "Vidéo anglaise → texte anglais exact · v${BuildConfig.VERSION_NAME}"
+            "Vidéo → texte exact · v${BuildConfig.VERSION_NAME}"
         chkHoro.isChecked = prefs.getBoolean("horodatage", true)
         afficherMoteur()
+        afficherLangue()
 
         findViewById<Button>(R.id.btnPaste).setOnClickListener { coller() }
         findViewById<Button>(R.id.btnPick).setOnClickListener { choisirFichier() }
         txtModel.setOnClickListener { choisirMoteur() }
+        txtLangue.setOnClickListener { choisirLangue() }
         btnStart.setOnClickListener { if (enCours) arreter() else lancer() }
         btnUpdate.setOnClickListener { mettreAJour() }
         findViewById<Button>(R.id.btnSave).setOnClickListener { enregistrer() }
@@ -129,7 +133,7 @@ class MainActivity : Activity() {
         val id = YouTube.idVideo(texte) ?: return
         edtUrl.setText("https://youtu.be/$id")
         fichier = null
-        txtFile.text = "Lien YouTube prêt : l'app lira les sous-titres anglais de la vidéo."
+        txtFile.text = "Lien YouTube prêt : l'app lira les sous-titres de la vidéo."
     }
 
     private fun poserFichier(uri: Uri) {
@@ -160,7 +164,7 @@ class MainActivity : Activity() {
     private fun afficherMoteur() {
         val m = modeles.moteur
         val suffixe = if (modeles.installe(m)) "installé" else "à télécharger"
-        txtModel.text = "Moteur fichiers : ${m.label.substringBefore(" (")} · $suffixe ▾"
+        txtModel.text = "Fichier : ${m.label.substringBefore(" (")} · $suffixe ▾"
     }
 
     private fun choisirMoteur() {
@@ -168,10 +172,26 @@ class MainActivity : Activity() {
         val liste = Modele.MOTEURS
         val noms = liste.map { it.label + if (modeles.installe(it)) "  ✓" else "" }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Moteur de transcription des fichiers")
+            .setTitle("Langue et moteur pour les fichiers")
             .setSingleChoiceItems(noms, liste.indexOf(modeles.moteur)) { d, n ->
                 modeles.moteur = liste[n]
                 afficherMoteur()
+                d.dismiss()
+            }
+            .show()
+    }
+
+    private fun choixLangue() = prefs.getInt("sousTitres", 0).coerceIn(SOUS_TITRES.indices)
+
+    private fun afficherLangue() { txtLangue.text = "YouTube : ${SOUS_TITRES[choixLangue()].first} ▾" }
+
+    private fun choisirLangue() {
+        if (enCours) return
+        AlertDialog.Builder(this)
+            .setTitle("Texte des vidéos YouTube en…")
+            .setSingleChoiceItems(SOUS_TITRES.map { it.first }.toTypedArray(), choixLangue()) { d, n ->
+                prefs.edit().putInt("sousTitres", n).apply()
+                afficherLangue()
                 d.dismiss()
             }
             .show()
@@ -219,7 +239,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 enCours = false
                 transcripteur = null
-                btnStart.text = "Obtenir le texte anglais"
+                btnStart.text = "Obtenir le texte"
                 progress.visibility = View.INVISIBLE
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 afficherMoteur()
@@ -249,11 +269,8 @@ class MainActivity : Activity() {
         val (titre, chaine) = YouTube.titre(video)
         titreDoc = titre.ifEmpty { "YouTube $video" }
         sourceDoc = "Source : https://youtu.be/$video" + if (chaine.isNotEmpty()) " ($chaine)" else ""
-        val r = YouTube.sousTitres(video)
-        return terminer(
-            r.lignes,
-            if (r.automatiques) "sous-titres automatiques de YouTube" else "sous-titres de l'auteur de la vidéo"
-        )
+        val r = YouTube.sousTitres(video, SOUS_TITRES[choixLangue()].second)
+        return terminer(r.lignes, r.provenance(), r.langue)
     }
 
     private fun depuisFichier(uri: Uri, t: Transcriber): String {
@@ -278,15 +295,22 @@ class MainActivity : Activity() {
         )
         if (lignes.isEmpty()) return if (t.annule) "Arrêté." else "Aucune parole détectée dans ce fichier."
         val nom = m.label.substringBefore(" (").substringAfter("— ")
-        return terminer(lignes, "transcription automatique $nom" + if (t.annule) " (arrêtée avant la fin)" else "")
+        return terminer(lignes, "transcription automatique $nom" + if (t.annule) " (arrêtée avant la fin)" else "",
+            if (m.langue == "multi") "" else m.langue)
     }
 
     /** Ponctuation si besoin, phrases, paragraphes, corrections, puis affichage. */
-    private fun terminer(lignes: List<Ligne>, origine: String): String {
+    private fun terminer(lignes: List<Ligne>, origine: String, langue: String): String {
         var provenance = origine
         val regles = Texte.lireCorrections(prefs.getString("corrections", "") ?: "")
         var ponct: Transcriber.Ponctuation? = null
-        if (!Texte.estPonctue(Texte.lignesVersMots(lignes))) {
+        val mots0 = Texte.lignesVersMots(lignes)
+        langueDoc = langue.ifEmpty { Texte.devinerLangue(mots0) }
+        val anglais = langueDoc.substringBefore("-") == "en"
+        val ponctue = Texte.estPonctue(mots0)
+        if (!ponctue && !anglais) {
+            provenance += " ; ponctuation absente (l'ajout automatique n'existe que pour l'anglais)"
+        } else if (!ponctue) {
             try {
                 if (!modeles.installe(Modele.PONCTUATION)) {
                     avancer(0, "Téléchargement du modèle de ponctuation (30 Mo, une seule fois)…")
@@ -300,7 +324,7 @@ class MainActivity : Activity() {
         }
         val modele: ((String) -> String)? = ponct?.let { p -> { s: String -> p.ajouter(s) } }
         val r = try {
-            Texte.construire(lignes, modele, regles) { avancer(it) }
+            Texte.construire(lignes, modele, regles, anglais) { avancer(it) }
         } finally {
             ponct?.fermer()
         }
@@ -321,6 +345,9 @@ class MainActivity : Activity() {
     private fun nomFichier(): String =
         titreDoc.replace(Regex("""[\\/:*?"<>|]+"""), " ").trim().take(90).ifEmpty { "transcription" }
 
+    private fun suffixe(): String =
+        if (langueDoc.isEmpty()) "" else " (${langueDoc.substringBefore("-").uppercase()})"
+
     private fun enregistrer() {
         if (paras().isEmpty()) { dire("Il n'y a pas encore de texte à enregistrer"); return }
         val choix = arrayOf("Document Word (.docx) — pour ton pack de traduction", "Texte (.txt)", "Sous-titres (.srt)")
@@ -335,7 +362,7 @@ class MainActivity : Activity() {
                 val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mime
-                    putExtra(Intent.EXTRA_TITLE, "${nomFichier()} (EN).$ext")
+                    putExtra(Intent.EXTRA_TITLE, "${nomFichier()}${suffixe()}.$ext")
                 }
                 startActivityForResult(i, DEMANDE_ENREGISTRER + n)
             }
@@ -355,7 +382,7 @@ class MainActivity : Activity() {
         try {
             contentResolver.openOutputStream(uri)?.use { sortie ->
                 when (requestCode - DEMANDE_ENREGISTRER) {
-                    0 -> Exports.ecrireDocx(sortie, titreDoc, sourceDoc, p, avecHorodatage())
+                    0 -> Exports.ecrireDocx(sortie, titreDoc, sourceDoc, p, avecHorodatage(), langueDoc)
                     1 -> sortie.write(Exports.texteBrut(titreDoc, sourceDoc, p, avecHorodatage()).toByteArray(Charsets.UTF_8))
                     else -> sortie.write(Texte.versSrt(p).toByteArray(Charsets.UTF_8))
                 }
@@ -487,6 +514,12 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        /** Choix pour les liens YouTube : texte affiché, langue demandée à YouTube */
+        val SOUS_TITRES = listOf(
+            "langue de la vidéo" to null,
+            "anglais (traduction auto si besoin)" to "en",
+            "français (traduction auto si besoin)" to "fr"
+        )
         const val DEMANDE_FICHIER = 10
         const val DEMANDE_ENREGISTRER = 20
     }

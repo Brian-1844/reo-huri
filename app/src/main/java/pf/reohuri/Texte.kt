@@ -1,7 +1,8 @@
 package pf.reohuri
 
 /** Un mot avec le début et la fin (en secondes) du passage d'où il vient. */
-class Mot(val t: Double, val fin: Double, var texte: String)
+/** verrou : 1 = dans une référence biblique, 2 = dernier mot d'une référence. */
+class Mot(val t: Double, val fin: Double, var texte: String, val verrou: Int = 0)
 
 /** Une phrase ou un paragraphe minuté. */
 class Bloc(val debut: Double, var fin: Double, var texte: String)
@@ -9,7 +10,7 @@ class Bloc(val debut: Double, var fin: Double, var texte: String)
 /** Mise en forme du texte anglais : mots minutés -> phrases -> paragraphes. */
 object Texte {
 
-    private val FIN_PHRASE = Regex("""[.?!…]["'”’)\]]*$""")
+    private val FIN_PHRASE = Regex("""[.?!…]["'”’»)\]]*$""")
     private val BRUIT = Regex("""\[[^\]]*\]|\([^)]*\)|>>+|♪+""")
     private val BORDS = Regex("""^[^\w]+|[^\w]+$""")
     private val QUEUE = Regex("""[^\w]+$""")
@@ -64,6 +65,14 @@ object Texte {
                     val out = rendu[k]
                     val ponct = QUEUE.find(out)?.value ?: ""
                     var corps = out.substring(0, out.length - ponct.length)
+                    if (src.verrou == 1) {          // dans une référence : rien n'est changé
+                        nouveaux += Mot(src.t, src.fin, src.texte, 1)
+                        continue
+                    }
+                    if (src.verrou == 2) {          // fin de référence : seule la ponctuation après
+                        nouveaux += Mot(src.t, src.fin, QUEUE.replace(src.texte, "") + ponct, 2)
+                        continue
+                    }
                     val brut = BORDS.replace(src.texte, "")
                     if (brut != brut.lowercase() && brut.lowercase() == corps.lowercase()) corps = brut
                     val bas = corps.lowercase()
@@ -209,16 +218,33 @@ object Texte {
         return t
     }
 
+    private val MOTS_COURANTS = mapOf(
+        "en" to "the and of to that is was you it he for with this are not they we have be".split(" ").toSet(),
+        "fr" to "le les des et est une dans que qui pas pour vous nous il sur ce cette avec du au".split(" ").toSet(),
+        "es" to "el los las y que en una por con para no es se del como pero está lo su al".split(" ").toSet()
+    )
+
+    /** « en », « fr », « es », ou « » : d'après les petits mots courants du texte. */
+    fun devinerLangue(mots: List<Mot>): String {
+        val nus = mots.map { nu(it.texte) }
+        val total = MOTS_COURANTS.map { (code, liste) -> code to nus.count { it in liste } }
+        val meilleur = total.maxByOrNull { it.second } ?: return ""
+        return if (meilleur.second > 0 && meilleur.second * 12 >= mots.size) meilleur.first else ""
+    }
+
     class Resultat(val paras: List<Bloc>, val ponctuationAjoutee: Boolean)
 
     /** Chaîne complète : lignes reconnues -> paragraphes prêts à relire. */
     fun construire(
         lignes: List<Ligne>, modelePonct: ((String) -> String)?,
-        regles: List<Pair<String, String>>, progres: ((Int) -> Unit)? = null
+        regles: List<Pair<String, String>>, anglais: Boolean = true, progres: ((Int) -> Unit)? = null
     ): Resultat {
+        // Références bibliques et ponctuation ne connaissent que l'anglais :
+        // un texte dans une autre langue garde ses mots tels quels.
         var mots: List<Mot> = lignesVersMots(lignes)
+        if (anglais) mots = References.convertir(mots)
         var ajoutee = false
-        if (!estPonctue(mots) && modelePonct != null) {
+        if (anglais && !estPonctue(mots) && modelePonct != null) {
             mots = ponctuer(mots, modelePonct, progres = progres)
             ajoutee = true
         }

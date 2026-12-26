@@ -21,7 +21,7 @@ def dossier_app() -> str:
 
 
 _FICHIER = os.path.join(dossier_donnees(), "reglages.json")
-DEFAUT = {"moteur": "parakeet", "horodatage": True, "corrections": "", "dossier": ""}
+DEFAUT = {"moteur": "parakeet", "horodatage": True, "corrections": "", "noms": "", "sous_titres": 0, "dossier": ""}
 
 
 def lire() -> dict:

@@ -14,6 +14,7 @@ class Mot:
     t: float      # début (secondes) du passage d'où vient le mot
     fin: float    # fin de ce passage
     texte: str
+    verrou: int = 0   # 1 = dans une référence biblique, 2 = dernier mot d'une référence
 
 
 @dataclass
@@ -23,7 +24,7 @@ class Bloc:
     texte: str
 
 
-FIN_PHRASE = re.compile(r"""[.?!…]["'”’)\]]*$""")
+FIN_PHRASE = re.compile(r"""[.?!…]["'”’»)\]]*$""")
 BRUIT = re.compile(r"\[[^\]]*\]|\([^)]*\)|>>+|♪+")
 
 
@@ -74,6 +75,12 @@ def ponctuer(mots: list[Mot], modele: Callable[[str], str], taille: int = 120,
                 queue = re.search(r"[^\w]+$", out)
                 ponct = queue.group(0) if queue else ""
                 corps = out[:len(out) - len(ponct)] if ponct else out
+                if src.verrou == 1:             # dans une référence : rien n'est changé
+                    nouveaux.append(Mot(src.t, src.fin, src.texte, 1))
+                    continue
+                if src.verrou == 2:             # fin de référence : seule la ponctuation après
+                    nouveaux.append(Mot(src.t, src.fin, re.sub(r"[^\w]+$", "", src.texte) + ponct, 2))
+                    continue
                 brut = re.sub(r"^[^\w]+|[^\w]+$", "", src.texte)
                 if brut != brut.lower() and brut.lower() == corps.lower():
                     corps = brut            # majuscule d'origine conservée
@@ -212,13 +219,39 @@ def appliquer_corrections(texte: str, regles: list[tuple[str, str]]) -> str:
     return texte
 
 
+_MOTS_COURANTS = {
+    "en": set("the and of to that is was you it he for with this are not they we have be".split()),
+    "fr": set("le les des et est une dans que qui pas pour vous nous il sur ce cette avec du au".split()),
+    "es": set("el los las y que en una por con para no es se del como pero está lo su al".split()),
+}
+
+
+def deviner_langue(mots: list[Mot]) -> str:
+    """« en », « fr », « es », ou « » : d'après les petits mots courants du texte."""
+    total = {c: 0 for c in _MOTS_COURANTS}
+    for m in mots:
+        n = _nu(m.texte)
+        for c, liste in _MOTS_COURANTS.items():
+            total[c] += n in liste
+    meilleur = max(total, key=lambda c: total[c])
+    return meilleur if total[meilleur] * 12 >= len(mots) and total[meilleur] > 0 else ""
+
+
 def construire(lignes: list[tuple[float, float, str]], modele_ponct: Callable[[str], str] | None,
                regles: list[tuple[str, str]] | None = None,
-               progres: Callable[[int], None] | None = None) -> tuple[list[Bloc], bool]:
-    """Chaîne complète. Renvoie (paragraphes, ponctuation_ajoutée)."""
+               progres: Callable[[int], None] | None = None,
+               anglais: bool = True) -> tuple[list[Bloc], bool]:
+    """Chaîne complète. Renvoie (paragraphes, ponctuation_ajoutée).
+
+    Les références bibliques et la ponctuation ne connaissent que l'anglais :
+    un texte dans une autre langue garde ses mots tels quels.
+    """
+    from .references import convertir
     mots = lignes_vers_mots(lignes)
+    if anglais:
+        mots = convertir(mots)
     ajoutee = False
-    if not est_ponctue(mots) and modele_ponct is not None:
+    if anglais and not est_ponctue(mots) and modele_ponct is not None:
         mots = ponctuer(mots, modele_ponct, progres=progres)
         ajoutee = True
     paras = paragraphes(phrases(mots))

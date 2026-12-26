@@ -63,29 +63,72 @@ def creer_ponctuation() -> Callable[[str], str]:
     return p.add_punctuation_with_case
 
 
-def _reconnaisseur(m: modeles.Modele, fils: int):
+# Force donnée aux noms de la liste. Mesuré : 1,5 à 2,5 corrige « Medo-Persia »,
+# « Zerubbabel » sans erreur ajoutée ; dès 3, des noms apparaissent là où ils n'ont pas été dits.
+FORCE_NOMS = 2.0
+
+
+def nettoyer_noms(lignes: list[str]) -> list[str]:
+    """Liste de noms propres et de termes, un par ligne, sans doublon."""
+    vus, sortie = set(), []
+    for ligne in lignes:
+        t = " ".join(ligne.replace(":", " ").replace("#", " ").replace("@", " ").split())
+        if t and t.lower() not in vus:
+            vus.add(t.lower())
+            sortie.append(t)
+    return sortie[:300]
+
+
+def _fichiers_noms(m: modeles.Modele, noms: list[str]) -> tuple[str, str]:
+    """Écrit la liste de noms et le vocabulaire qui permet de les découper comme le modèle."""
+    vocab = modeles.chemin(m, "noms.vocab")
+    if not os.path.exists(vocab):
+        with open(modeles.chemin(m, "tokens.txt"), encoding="utf-8") as f, \
+                open(vocab + ".tmp", "w", encoding="utf-8") as g:
+            for ligne in f:
+                jeton = ligne.rstrip("\n").rsplit(" ", 1)[0]
+                if jeton:      # même poids pour tous : le découpage le plus court l'emporte
+                    g.write(f"{jeton}\t{0.0 if jeton.startswith('<') else -1.0}\n")
+        os.replace(vocab + ".tmp", vocab)
+    fichier = os.path.join(modeles.racine(), "noms.txt")
+    with open(fichier, "w", encoding="utf-8") as f:
+        f.write("\n".join(noms) + "\n")
+    return fichier, vocab
+
+
+def _reconnaisseur(m: modeles.Modele, fils: int, noms: list[str] | None = None):
     import sherpa_onnx
     c = lambda f: modeles.chemin(m, f)
-    if m.cle == "parakeet":
+    if m.cle.startswith("parakeet"):
+        options = {}
+        if noms:
+            fichier, vocab = _fichiers_noms(m, noms)
+            options = dict(decoding_method="modified_beam_search", hotwords_file=fichier,
+                           hotwords_score=FORCE_NOMS, modeling_unit="bpe", bpe_vocab=vocab)
         return sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=c("encoder.int8.onnx"), decoder=c("decoder.int8.onnx"), joiner=c("joiner.int8.onnx"),
-            tokens=c("tokens.txt"), model_type="nemo_transducer", num_threads=fils)
+            tokens=c("tokens.txt"), model_type="nemo_transducer", num_threads=fils, **options)
     prefixe = m.fichiers[0].split("-encoder")[0]
     return sherpa_onnx.OfflineRecognizer.from_whisper(
         encoder=c(f"{prefixe}-encoder.int8.onnx"), decoder=c(f"{prefixe}-decoder.int8.onnx"),
-        tokens=c(f"{prefixe}-tokens.txt"), language="en", task="transcribe", num_threads=fils)
+        tokens=c(f"{prefixe}-tokens.txt"), language=m.langue, task="transcribe", num_threads=fils)
 
 
 def transcrire(fichier: str, m: modeles.Modele,
                progres: Callable[[int], None] | None = None,
                annule: Callable[[], bool] = lambda: False,
-               sur_ligne: Callable[[str], None] | None = None) -> list[tuple[float, float, str]]:
-    """Renvoie les passages reconnus [(début, fin, texte)]."""
+               sur_ligne: Callable[[str], None] | None = None,
+               noms: list[str] | None = None) -> list[tuple[float, float, str]]:
+    """Renvoie les passages reconnus [(début, fin, texte)].
+
+    noms : noms propres et termes que Parakeet doit privilégier (ignorés par Whisper).
+    """
     import numpy as np
     import sherpa_onnx
 
     fils = max(1, min(4, os.cpu_count() or 2))
-    rec = _reconnaisseur(m, fils)
+    rec = _reconnaisseur(m, fils, nettoyer_noms(noms or []))
+
     cfg = sherpa_onnx.VadModelConfig()
     cfg.silero_vad.model = modeles.vad()
     cfg.silero_vad.threshold = 0.5
@@ -112,6 +155,8 @@ def transcrire(fichier: str, m: modeles.Modele,
             debut = seg.start / 16000.0
             vad.pop()
             flux = rec.create_stream()
+            if not m.cle.startswith("parakeet"):       # la limite d'origine (6) coupe la fin des phrases
+                flux.set_option("max_tokens_per_second", "20")
             flux.accept_waveform(16000, echantillons)
             rec.decode_stream(flux)
             texte = flux.result.text.strip()

@@ -1,4 +1,4 @@
-"""Reo Huri pour ordinateur : vidéo ou lien YouTube -> texte anglais à enregistrer."""
+"""Reo Huri pour ordinateur : vidéo ou lien YouTube -> texte exact à enregistrer."""
 from __future__ import annotations
 
 import os
@@ -12,6 +12,10 @@ from tkinter import filedialog, messagebox, ttk
 from . import exports, maj, modeles, reglages, texte, version, youtube
 
 LAGON, LAGON_FONCE, CORAIL, SABLE, ENCRE, GRIS = "#0E7C86", "#095760", "#F07B5A", "#FAF6EF", "#1E2A2E", "#6B7A7E"
+# Choix pour les liens YouTube : (texte affiché, langue demandée à YouTube)
+SOUS_TITRES = [("Langue de la vidéo", None),
+               ("Anglais (traduction auto YouTube si besoin)", "en"),
+               ("Français (traduction auto YouTube si besoin)", "fr")]
 POLICE = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 
 
@@ -33,6 +37,7 @@ class App(tk.Tk):
         self.fichier = ""
         self.titre_doc = "Transcription"
         self.source_doc = ""
+        self.langue_doc = "en"
         self.sortie_maj: maj.Sortie | None = None
         self._style()
         self._interface()
@@ -70,7 +75,7 @@ class App(tk.Tk):
         gauche = tk.Frame(tete, bg=LAGON)
         gauche.pack(side="left", padx=18, pady=10)
         tk.Label(gauche, text="Reo Huri", bg=LAGON, fg="white", font=(POLICE, 18, "bold")).pack(anchor="w")
-        tk.Label(gauche, text=f"Vidéo anglaise → texte anglais exact · v{version.VERSION_NAME}",
+        tk.Label(gauche, text=f"Vidéo → texte exact · v{version.VERSION_NAME}",
                  bg=LAGON, fg="#D5EEF0", font=(POLICE, 9)).pack(anchor="w")
         droite = tk.Frame(tete, bg=LAGON)
         droite.pack(side="right", padx=14)
@@ -99,23 +104,29 @@ class App(tk.Tk):
                                     style="Gris.TLabel")
         self.txt_source.pack(anchor="w", pady=(4, 0))
 
+        lien = ttk.Frame(corps)
+        lien.pack(fill="x", pady=(8, 0))
+        ttk.Label(lien, text="Lien YouTube, texte en :", width=27).pack(side="left")
+        self.sous_titres = ttk.Combobox(lien, state="readonly", width=54, values=[n for n, _ in SOUS_TITRES])
+        self.sous_titres.current(self.reg["sous_titres"] if self.reg["sous_titres"] in range(len(SOUS_TITRES)) else 0)
+        self.sous_titres.pack(side="left", padx=(8, 16))
         opts = ttk.Frame(corps)
-        opts.pack(fill="x", pady=(8, 0))
-        ttk.Label(opts, text="Moteur pour les fichiers :").pack(side="left")
-        self.moteur = ttk.Combobox(opts, state="readonly", width=48, values=[m.nom for m in modeles.MOTEURS])
+        opts.pack(fill="x", pady=(6, 0))
+        ttk.Label(opts, text="Fichier, langue et moteur :", width=27).pack(side="left")
+        self.moteur = ttk.Combobox(opts, state="readonly", width=54, values=[m.nom for m in modeles.MOTEURS])
         cles = [m.cle for m in modeles.MOTEURS]
         self.moteur.current(cles.index(self.reg["moteur"]) if self.reg["moteur"] in cles else 0)
         self.moteur.pack(side="left", padx=(8, 16))
         self.horo = tk.BooleanVar(value=bool(self.reg["horodatage"]))
-        ttk.Checkbutton(opts, text="Horodatages", variable=self.horo).pack(side="left")
-        ttk.Button(opts, text="Corrections…", command=self._corrections).pack(side="right")
+        ttk.Checkbutton(lien, text="Horodatages", variable=self.horo).pack(side="left")
+        ttk.Button(opts, text="Noms et corrections…", command=self._corrections).pack(side="right")
 
         # Action
-        self.btn_go = ttk.Button(corps, text="Obtenir le texte anglais", style="Action.TButton", command=self._lancer)
+        self.btn_go = ttk.Button(corps, text="Obtenir le texte", style="Action.TButton", command=self._lancer)
         self.btn_go.pack(fill="x", pady=(14, 6))
         self.barre = ttk.Progressbar(corps, style="Lagon.Horizontal.TProgressbar", maximum=100)
         self.barre.pack(fill="x")
-        self.etat = ttk.Label(corps, text="", style="Gris.TLabel")
+        self.etat = ttk.Label(corps, text="", style="Gris.TLabel", wraplength=900, justify="left")
         self.etat.pack(anchor="w", pady=(4, 8))
 
         # Texte
@@ -176,7 +187,7 @@ class App(tk.Tk):
     def _sur_fini(self, message: str) -> None:
         self.barre.stop()
         self.barre.configure(mode="determinate", value=0)
-        self.btn_go.configure(text="Obtenir le texte anglais")
+        self.btn_go.configure(text="Obtenir le texte")
         self.etat.configure(text=message)
         self.travail = None
 
@@ -231,7 +242,7 @@ class App(tk.Tk):
     def _source_changee(self) -> None:
         if youtube.id_video(self.url.get()):
             self.fichier = ""
-            self.txt_source.configure(text="Lien YouTube prêt : l'app lira les sous-titres anglais de la vidéo.")
+            self.txt_source.configure(text="Lien YouTube prêt : l'app lira les sous-titres de la vidéo.")
 
     def _choisir(self) -> None:
         f = filedialog.askopenfilename(
@@ -260,6 +271,7 @@ class App(tk.Tk):
             return
         self.reg["moteur"] = modeles.MOTEURS[self.moteur.current()].cle
         self.reg["horodatage"] = self.horo.get()
+        self.reg["sous_titres"] = self.sous_titres.current()
         reglages.ecrire(self.reg)
         self.arret.clear()
         self.zone.delete("1.0", "end")
@@ -285,17 +297,22 @@ class App(tk.Tk):
             modeles.telecharger(modeles.PONCTUATION, lambda p: self._dire("progres", p))
         return transcription.creer_ponctuation()
 
-    def _terminer(self, lignes, provenance: str) -> None:
+    def _terminer(self, lignes, provenance: str, langue: str = "") -> None:
         regles = texte.lire_corrections(self.reg.get("corrections", ""))
         mots = texte.lignes_vers_mots(lignes)
+        self.langue_doc = langue or texte.deviner_langue(mots)
+        anglais = self.langue_doc.split("-")[0] == "en"
         modele = None
-        if not texte.est_ponctue(mots):
+        if not anglais and not texte.est_ponctue(mots):
+            provenance += " ; ponctuation absente (l'ajout automatique n'existe que pour l'anglais)"
+        elif not texte.est_ponctue(mots):
             try:
                 modele = self._ponctuation()
                 self._dire("etat", "Ajout de la ponctuation…")
             except Exception as ex:
                 provenance += f" ; ponctuation non ajoutée ({ex})"
-        paras, ajoutee = texte.construire(lignes, modele, regles, lambda p: self._dire("progres", p))
+        paras, ajoutee = texte.construire(lignes, modele, regles, lambda p: self._dire("progres", p),
+                                          anglais=anglais)
         if ajoutee:
             provenance += " ; ponctuation et majuscules ajoutées par un modèle automatique"
         self.source_doc = (self.source_doc + " — " + provenance).strip(" —")
@@ -309,8 +326,8 @@ class App(tk.Tk):
         t, chaine = youtube.titre(video)
         self.titre_doc = t or f"YouTube {video}"
         self.source_doc = f"Source : https://youtu.be/{video}" + (f" ({chaine})" if chaine else "")
-        lignes, auto = youtube.sous_titres(video)
-        self._terminer(lignes, "sous-titres automatiques de YouTube" if auto else "sous-titres de l'auteur de la vidéo")
+        r = youtube.sous_titres(video, SOUS_TITRES[self.reg["sous_titres"]][1])
+        self._terminer(r.lignes, r.provenance(), r.langue)
 
     def _fil_fichier(self, fichier: str) -> None:
         from . import transcription
@@ -332,12 +349,14 @@ class App(tk.Tk):
             self._dire("progres", p)
             self._dire("etat", f"Transcription… {p} %" + (f" · reste environ {reste // 60} min {reste % 60} s" if reste >= 0 else ""))
 
-        lignes = transcription.transcrire(fichier, m, progres, self.arret.is_set, lambda t: self._dire("apercu", t))
+        lignes = transcription.transcrire(fichier, m, progres, self.arret.is_set, lambda t: self._dire("apercu", t),
+                                          noms=self._noms())
         if not lignes:
             self._dire("fini", "Arrêté." if self.arret.is_set() else "Aucune parole détectée dans ce fichier.")
             return
         self._terminer(lignes, "transcription automatique " + m.nom.split(" (")[0].split("— ")[-1]
-                       + (" (arrêtée avant la fin)" if self.arret.is_set() else ""))
+                       + (" (arrêtée avant la fin)" if self.arret.is_set() else ""),
+                       "" if m.langue == "multi" else m.langue)
 
     # ------------------------------------------------------------------ texte
 
@@ -347,6 +366,10 @@ class App(tk.Tk):
     def _nom_fichier(self) -> str:
         return re.sub(r'[\\/:*?"<>|]+', " ", self.titre_doc).strip()[:90] or "transcription"
 
+    def _suffixe(self) -> str:
+        code = self.langue_doc.split("-")[0].upper()
+        return f" ({code})" if code else ""
+
     def _enregistrer(self, ext: str) -> None:
         paras = self._paras()
         if not paras:
@@ -354,14 +377,14 @@ class App(tk.Tk):
             return
         types = {"docx": ("Document Word", "*.docx"), "txt": ("Texte", "*.txt"), "srt": ("Sous-titres", "*.srt")}
         chemin = filedialog.asksaveasfilename(defaultextension="." + ext, filetypes=[types[ext]],
-                                              initialfile=f"{self._nom_fichier()} (EN).{ext}",
+                                              initialfile=f"{self._nom_fichier()}{self._suffixe()}.{ext}",
                                               initialdir=self.reg.get("dossier") or None)
         if not chemin:
             return
         avec = "[" in self.zone.get("1.0", "1.1")       # le texte porte-t-il des horodatages ?
         try:
             if ext == "docx":
-                exports.ecrire_docx(chemin, self.titre_doc, self.source_doc, paras, avec)
+                exports.ecrire_docx(chemin, self.titre_doc, self.source_doc, paras, avec, self.langue_doc)
             elif ext == "txt":
                 exports.ecrire_txt(chemin, self.titre_doc, self.source_doc, paras, avec)
             else:
@@ -380,21 +403,38 @@ class App(tk.Tk):
             self.clipboard_append(t)
             self.etat.configure(text="Texte copié.")
 
+    def _noms(self) -> list[str]:
+        """Noms à privilégier : la liste de noms, plus la partie juste de chaque correction."""
+        noms = self.reg.get("noms", "").splitlines()
+        noms += [juste for _faux, juste in texte.lire_corrections(self.reg.get("corrections", ""))]
+        return [n for n in noms if n.strip() and not n.strip().startswith("#")]
+
     def _corrections(self) -> None:
         f = tk.Toplevel(self)
-        f.title("Corrections automatiques")
-        f.geometry("560x420")
+        f.title("Noms et corrections")
+        f.geometry("600x620")
         f.configure(bg=SABLE)
         f.transient(self)
-        ttk.Label(f, wraplength=520, justify="left", padding=(14, 12, 14, 6),
-                  text="Une correction par ligne, sous la forme :  mot entendu => mot juste\n"
-                       "Exemple :  Parminder Bient => Parminder Biant\n"
-                       "Elles sont appliquées à chaque nouveau texte (noms propres, termes mal reconnus).").pack(anchor="w")
-        z = tk.Text(f, font=("Consolas" if sys.platform == "win32" else "DejaVu Sans Mono", 11), padx=10, pady=8)
+        police = ("Consolas" if sys.platform == "win32" else "DejaVu Sans Mono", 11)
+        ttk.Label(f, wraplength=560, justify="left", padding=(14, 12, 14, 4),
+                  text="Noms et termes à bien reconnaître, un par ligne (moteur Parakeet).\n"
+                       "Exemples :  Parminder Biant   Medo-Persia   Zerubbabel\n"
+                       "Écrivez-les comme ils doivent apparaître dans le texte. Gardez la liste "
+                       "courte (noms rares) : un mot courant ajouté ici peut apparaître à tort.").pack(anchor="w")
+        zn = tk.Text(f, font=police, padx=10, pady=8, height=9)
+        zn.insert("1.0", self.reg.get("noms", ""))
+        zn.pack(fill="both", expand=True, padx=14)
+        ttk.Label(f, wraplength=560, justify="left", padding=(14, 10, 14, 4),
+                  text="Corrections, une par ligne :  mot entendu => mot juste\n"
+                       "Exemple :  Parminder Byant => Parminder Biant\n"
+                       "Appliquées à chaque nouveau texte ; la partie juste est aussi ajoutée aux noms "
+                       "à reconnaître.").pack(anchor="w")
+        z = tk.Text(f, font=police, padx=10, pady=8, height=9)
         z.insert("1.0", self.reg.get("corrections", ""))
         z.pack(fill="both", expand=True, padx=14)
 
         def garder(appliquer: bool) -> None:
+            self.reg["noms"] = zn.get("1.0", "end").strip()
             self.reg["corrections"] = z.get("1.0", "end").strip()
             reglages.ecrire(self.reg)
             if appliquer:

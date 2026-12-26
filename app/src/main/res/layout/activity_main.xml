@@ -34,7 +34,7 @@
                 android:id="@+id/txtVersion"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Vidéo anglaise → texte anglais exact"
+                android:text="Vidéo → texte exact"
                 android:textColor="#D5EEF0"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -141,6 +141,16 @@
             android:textColor="@color/gris"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/txtLangue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:textColor="@color/lagon"
+            android:textSize="13sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -174,7 +184,7 @@
             android:layout_width="match_parent"
             android:layout_height="54dp"
             android:background="@drawable/btn_action"
-            android:text="Obtenir le texte anglais"
+            android:text="Obtenir le texte"
             android:textAllCaps="false"
             android:textColor="@color/blanc"
             android:textSize="17sp"
@@ -207,7 +217,7 @@
             android:layout_weight="1"
             android:background="@drawable/card"
             android:gravity="top|start"
-            android:hint="Le texte anglais apparaîtra ici. Vous pourrez le corriger avant de l'enregistrer."
+            android:hint="Le texte apparaîtra ici. Vous pourrez le corriger avant de l'enregistrer."
             android:importantForAutofill="no"
             android:inputType="textMultiLine|textNoSuggestions"
             android:lineSpacingExtra="4dp"

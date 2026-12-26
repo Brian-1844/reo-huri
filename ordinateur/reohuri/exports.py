@@ -25,7 +25,7 @@ _STYLES = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
            '<w:docDefaults><w:rPrDefault><w:rPr>'
            '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>'
-           '<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US"/>'
+           '<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="LANGUE"/>'
            '</w:rPr></w:rPrDefault>'
            '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
            '</w:docDefaults>'
@@ -33,6 +33,7 @@ _STYLES = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/>'
            '<w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>'
            '</w:styles>')
+_CODES_WORD = {"en": "en-US", "fr": "fr-FR", "es": "es-ES"}
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
@@ -56,12 +57,13 @@ def docx_xml(titre: str, source: str, paras: list[Bloc], horodatage: bool) -> st
             '</w:sectPr></w:body></w:document>')
 
 
-def ecrire_docx(chemin: str, titre: str, source: str, paras: list[Bloc], horodatage: bool = True) -> None:
+def ecrire_docx(chemin: str, titre: str, source: str, paras: list[Bloc], horodatage: bool = True,
+                langue: str = "en") -> None:
     with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", _TYPES)
         z.writestr("_rels/.rels", _RELS)
         z.writestr("word/_rels/document.xml.rels", _DOC_RELS)
-        z.writestr("word/styles.xml", _STYLES)
+        z.writestr("word/styles.xml", _STYLES.replace("LANGUE", _CODES_WORD.get(langue.split("-")[0], langue or "en-US")))
         z.writestr("word/document.xml", docx_xml(titre, source, paras, horodatage))
 
 

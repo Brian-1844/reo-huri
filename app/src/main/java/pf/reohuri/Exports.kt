@@ -27,7 +27,7 @@ object Exports {
         "<w:styles xmlns:w=\"$W\">" +
         "<w:docDefaults><w:rPrDefault><w:rPr>" +
         "<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/>" +
-        "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"en-US\"/>" +
+        "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/><w:lang w:val=\"LANGUE\"/>" +
         "</w:rPr></w:rPrDefault>" +
         "<w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault>" +
         "</w:docDefaults>" +
@@ -57,7 +57,8 @@ object Exports {
         return sb.toString()
     }
 
-    fun ecrireDocx(sortie: OutputStream, titre: String, source: String, paras: List<Bloc>, horodatage: Boolean) {
+    fun ecrireDocx(sortie: OutputStream, titre: String, source: String, paras: List<Bloc>, horodatage: Boolean, langue: String) {
+        val code = mapOf("en" to "en-US", "fr" to "fr-FR", "es" to "es-ES")[langue.substringBefore("-")] ?: langue.ifEmpty { "en-US" }
         ZipOutputStream(sortie).use { z ->
             fun entree(nom: String, contenu: String) {
                 z.putNextEntry(ZipEntry(nom))
@@ -67,7 +68,7 @@ object Exports {
             entree("[Content_Types].xml", TYPES)
             entree("_rels/.rels", RELS)
             entree("word/_rels/document.xml.rels", DOC_RELS)
-            entree("word/styles.xml", STYLES)
+            entree("word/styles.xml", STYLES.replace("LANGUE", code))
             entree("word/document.xml", docxXml(titre, source, paras, horodatage))
         }
     }
